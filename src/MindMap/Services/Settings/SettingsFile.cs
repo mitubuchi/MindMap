@@ -16,12 +16,19 @@ public static class SettingsFile
     /// （<c>C:\...</c> のように値の中に <c>:</c> が入るため、分けるのは 1 回だけ）。
     /// 値を囲む二重引用符は外す。
     /// </summary>
-    public static List<KeyValuePair<string, string>> Read(string path)
+    public static List<KeyValuePair<string, string>> Read(string path) =>
+        // BOM があればそれに従い、無ければ UTF-8 として読む。
+        Parse(File.ReadAllLines(path));
+
+    /// <summary>
+    /// 行の並びから読む。マップのルートノードの本文に書いた上書き（<see cref="MapSettings"/>）も
+    /// この読み方を使う（ファイルと本文で書き方の解釈が割れないようにするため）。
+    /// </summary>
+    public static List<KeyValuePair<string, string>> Parse(IEnumerable<string> lines)
     {
         var entries = new List<KeyValuePair<string, string>>();
 
-        // BOM があればそれに従い、無ければ UTF-8 として読む。
-        foreach (var line in File.ReadAllLines(path))
+        foreach (var line in lines)
         {
             var text = line.Trim();
 

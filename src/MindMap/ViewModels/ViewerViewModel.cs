@@ -5,6 +5,7 @@ using System.Windows;
 using MindMap.Abstractions.Viewers;
 using MindMap.Services;
 using MindMap.Services.Printing;
+using MindMap.Services.Settings;
 using MindMap.Services.Viewers;
 using ReactiveUI;
 
@@ -434,7 +435,7 @@ public sealed class ViewerViewModel : ReactiveObject
     /// （ノードのサムネイルも同じ解き方をする必要があるため）。
     /// </summary>
     private string? ResolvePath(string link) =>
-        LinkPathResolver.Resolve(link, _document?.CurrentFilePath);
+        LinkPathResolver.Resolve(link, _document?.CurrentFilePath, _document?.Settings ?? SettingsService.Current);
 
     /// <summary>
     /// リンクタブの見出し。ファイルならファイル名、Web ならホスト名。

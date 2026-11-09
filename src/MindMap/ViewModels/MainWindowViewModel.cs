@@ -4,6 +4,7 @@ using System.IO;
 using System.Reactive;
 using System.Reactive.Linq;
 using MindMap.Services;
+using MindMap.Services.Settings;
 using MindMap.Services.Thumbnails;
 using MindMap.Services.Tools;
 using MindMap.Services.Viewers;
@@ -358,7 +359,10 @@ public sealed class MainWindowViewModel : ReactiveObject
             return null;
         }
 
-        return LinkPathResolver.Resolve(link, ActiveDocument?.CurrentFilePath);
+        return LinkPathResolver.Resolve(
+            link,
+            ActiveDocument?.CurrentFilePath,
+            ActiveDocument?.Settings ?? SettingsService.Current);
     }
 
     /// <summary>リンクが手元のマインドマップファイルを指しているならその絶対パスを返す。</summary>

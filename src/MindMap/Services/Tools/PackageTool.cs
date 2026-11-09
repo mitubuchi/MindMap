@@ -73,7 +73,11 @@ public sealed class PackageTool
     /// 実行する。初回だけ DLL を読み込む。
     /// ダイアログの親はここで解決する（ツールを呼ぶ側にウィンドウを持ち回らせないため）。
     /// </summary>
+    /// <param name="settings">
+    /// 実行するマップで効いている設定（config.txt にルートノードの本文の上書きを重ねたもの）。
+    /// </param>
     public Task<MapToolResult> RunAsync(
+        AppSettings settings,
         IReadOnlyCollection<string> existingKeys,
         IProgress<string> progress,
         CancellationToken cancellationToken)
@@ -86,8 +90,8 @@ public sealed class PackageTool
             Progress = progress,
             ExistingKeys = existingKeys,
 
-            // 実行のたびに写しを作る。設定画面で変えた値が、次の実行から効くようにするため。
-            Settings = Snapshot(SettingsService.Current),
+            // 実行のたびに写しを作る。設定画面やルートの本文で変えた値が、次の実行から効くようにするため。
+            Settings = Snapshot(settings),
         };
 
         return tool.RunAsync(context, cancellationToken);

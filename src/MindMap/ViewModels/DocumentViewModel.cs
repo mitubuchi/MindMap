@@ -9,6 +9,7 @@ using MindMap.Abstractions.Tools;
 using MindMap.Models;
 using MindMap.Services;
 using MindMap.Services.Layout;
+using MindMap.Services.Settings;
 using MindMap.Services.Thumbnails;
 using MindMap.Services.Tools;
 using MindMap.Undo;
@@ -194,7 +195,9 @@ public sealed class DocumentViewModel : ReactiveObject
             })
             .ToProperty(this, x => x.DisplayName);
 
-        var root = new NodeViewModel(Guid.NewGuid(), "中心テーマ", string.Empty, 480, 300);
+        // 本文には config.txt の写しを # 付きで入れておく。このマップだけ設定を変えたいときに、
+        // 何をどう書けばよいかが本文を開くだけで分かるようにするため（MapSettings）。
+        var root = new NodeViewModel(Guid.NewGuid(), "中心テーマ", MapSettings.Template(SettingsService.Current), 480, 300);
         AddNode(root);
         SelectedNode = root;
         IsDirty = false;
@@ -230,6 +233,36 @@ public sealed class DocumentViewModel : ReactiveObject
 
             SetSelection(new[] { value }, value);
         }
+    }
+
+    /// <summary>
+    /// このマップで効いている設定。config.txt の上に、ルートノードの本文の
+    /// <c>```config</c> の囲みを重ねたもの（<see cref="MapSettings"/>）。
+    ///
+    /// 本文は編集のたびに変わるので持ち続けず、引かれるたびに組み立てる。ただしサムネイルのように
+    /// ノードの数だけ続けて引かれることがあるので、元になったものが同じあいだは前の結果を返す。
+    /// </summary>
+    public AppSettings Settings => SettingsFor(CurrentFilePath);
+
+    private (AppSettings Global, string? Body, string? Path, AppSettings Result)? _settingsCache;
+
+    /// <summary><paramref name="path"/> に置いたとしたときに効く設定。名前を付けて保存する前に使う。</summary>
+    private AppSettings SettingsFor(string? path)
+    {
+        var global = SettingsService.Current;
+        var body = Nodes.FirstOrDefault(n => n.Parent is null)?.Body;
+
+        if (_settingsCache is { } cache &&
+            ReferenceEquals(cache.Global, global) &&
+            cache.Body == body &&
+            cache.Path == path)
+        {
+            return cache.Result;
+        }
+
+        var result = MapSettings.Effective(global, body, path);
+        _settingsCache = (global, body, path, result);
+        return result;
     }
 
     public string? CurrentFilePath
@@ -549,7 +582,7 @@ public sealed class DocumentViewModel : ReactiveObject
     /// </summary>
     public string? ResolveFolderLink(NodeViewModel node)
     {
-        var path = LinkPathResolver.Resolve(node.Link, CurrentFilePath);
+        var path = LinkPathResolver.Resolve(node.Link, CurrentFilePath, Settings);
         return path is not null && Directory.Exists(path) ? path : null;
     }
 
@@ -584,7 +617,7 @@ public sealed class DocumentViewModel : ReactiveObject
         // 子のリンクも相対で書かれていることがあるので、解いた形で突き合わせる。
         var existing = new HashSet<string>(
             ChildrenOf(node)
-                .Select(child => LinkPathResolver.Resolve(child.Link, CurrentFilePath))
+                .Select(child => LinkPathResolver.Resolve(child.Link, CurrentFilePath, Settings))
                 .OfType<string>()
                 .Select(NormalizeForCompare),
             StringComparer.OrdinalIgnoreCase);
@@ -754,7 +787,7 @@ public sealed class DocumentViewModel : ReactiveObject
             // UI スレッドで作るので、ツールが別スレッドから報告してもそのまま画面に出せる。
             var progress = new Progress<string>(message => ToolStatus = message);
 
-            var result = await tool.RunAsync(CollectToolKeys(tool), progress, CancellationToken.None);
+            var result = await tool.RunAsync(Settings, CollectToolKeys(tool), progress, CancellationToken.None);
 
             var (created, updated) = ApplyToolNodes(tool, result);
 
@@ -1118,7 +1151,7 @@ public sealed class DocumentViewModel : ReactiveObject
             return;
         }
 
-        MindMapFileService.Save(CurrentFilePath, BuildDocument());
+        MindMapFileService.Save(CurrentFilePath, BuildDocument(CurrentFilePath));
         IsDirty = false;
     }
 
@@ -1134,7 +1167,7 @@ public sealed class DocumentViewModel : ReactiveObject
             return;
         }
 
-        MindMapFileService.Save(path, BuildDocument());
+        MindMapFileService.Save(path, BuildDocument(path));
         CurrentFilePath = path;
         IsDirty = false;
     }
@@ -1198,7 +1231,11 @@ public sealed class DocumentViewModel : ReactiveObject
 
         try
         {
-            MindMapFileService.Save(path, BuildExtractedDocument(node, children, CrossLink(path, sourcePath)));
+            // 切り出した先では、このノードがルートになる。設定もこのノードの本文の上書きで決まる。
+            var extractedSettings = MapSettings.Effective(SettingsService.Current, node.Body, path);
+            MindMapFileService.Save(
+                path,
+                BuildExtractedDocument(node, children, CrossLink(path, sourcePath, extractedSettings), extractedSettings));
         }
         catch (Exception ex)
         {
@@ -1208,7 +1245,7 @@ public sealed class DocumentViewModel : ReactiveObject
         }
 
         var oldLink = node.Link;
-        var newLink = CrossLink(sourcePath, path);
+        var newLink = CrossLink(sourcePath, path, Settings);
 
         Extract();
 
@@ -1250,21 +1287,23 @@ public sealed class DocumentViewModel : ReactiveObject
     /// 子ノードは Id も制作日・更新日もそのまま引き継ぐ（元のファイルからは消えるため）。
     /// </summary>
     /// <param name="backLink">新しいファイルのルートに張る、元のファイルへのリンク。</param>
+    /// <param name="settings">新しいファイルで効く設定（リンクをどの基準で書くかが決まる）。</param>
     private MindMapDocument BuildExtractedDocument(
         NodeViewModel node,
         IReadOnlyList<NodeViewModel> children,
-        string backLink)
+        string backLink,
+        AppSettings settings)
     {
         // ルートは元のノードとは別のノード（元のノードは元のファイルに残る）なので Id は振り直す。
         var rootId = Guid.NewGuid();
 
-        var root = ToDto(node, null);
+        var root = ToDto(node, null, settings);
         root.Id = rootId;
         root.Link = backLink;
 
         var nodes = new List<MindMapNodeDto> { root };
         nodes.AddRange(children.Select(child =>
-            ToDto(child, ReferenceEquals(child.Parent, node) ? rootId : child.Parent!.Id)));
+            ToDto(child, ReferenceEquals(child.Parent, node) ? rootId : child.Parent!.Id, settings)));
 
         // 元の座標のままだと、キャンバスの隅にあった部分木は開いた直後の表示に入らない。
         // 位置関係は崩さず、かたまりごと左上へ寄せる。
@@ -1302,9 +1341,13 @@ public sealed class DocumentViewModel : ReactiveObject
     /// 同じ名前のファイルが両方の基準の先にあったときに取り違える。
     /// Root の外へ切り出したときは Root からは表せないので、相手のファイルからの相対に落とす。
     /// </summary>
-    private static string CrossLink(string fromFile, string toFile)
+    /// <param name="settings">
+    /// <paramref name="fromFile"/> で効く設定。切り出した側のファイルは、切り出したノードが
+    /// ルートになるので、そのノードの本文の上書きで決まる。
+    /// </param>
+    private static string CrossLink(string fromFile, string toFile, AppSettings settings)
     {
-        var stored = LinkPathResolver.ToStoredLink(Path.GetFullPath(toFile));
+        var stored = LinkPathResolver.ToStoredLink(Path.GetFullPath(toFile), settings);
 
         // 置き換わらなかった（＝Root の外、別ドライブ、設定が切）ときは絶対パスのまま返る。
         return Path.IsPathRooted(stored) ? LinkPath(fromFile, toFile) : stored;
@@ -1601,7 +1644,7 @@ public sealed class DocumentViewModel : ReactiveObject
 
             // かたまりの外にいる親は連れて行けないので、切り離してルートにする。
             Nodes = nodes
-                .Select(n => ToDto(n, n.Parent is { } parent && ids.Contains(parent.Id) ? parent.Id : null))
+                .Select(n => ToDto(n, n.Parent is { } parent && ids.Contains(parent.Id) ? parent.Id : null, Settings))
                 .ToList(),
         };
     }
@@ -1749,7 +1792,7 @@ public sealed class DocumentViewModel : ReactiveObject
     /// </summary>
     private void RefreshThumbnail(NodeViewModel node)
     {
-        var path = LinkPathResolver.Resolve(node.Link, CurrentFilePath);
+        var path = LinkPathResolver.Resolve(node.Link, CurrentFilePath, Settings);
         var pending = _thumbnails.GetAsync(path);
 
         if (pending.IsCompletedSuccessfully)
@@ -1765,7 +1808,7 @@ public sealed class DocumentViewModel : ReactiveObject
             var image = await task;
 
             // 待っている間にリンクが変わっていたら、古い絵は入れない。
-            if (LinkPathResolver.Resolve(node.Link, CurrentFilePath) == path)
+            if (LinkPathResolver.Resolve(node.Link, CurrentFilePath, Settings) == path)
             {
                 node.Thumbnail = image;
             }
@@ -1974,14 +2017,20 @@ public sealed class DocumentViewModel : ReactiveObject
         Nodes.Clear();
     }
 
-    private MindMapDocument BuildDocument() => new()
+    /// <param name="path">
+    /// 書き出す先。リンクの書き方は書き出す先で効く設定で決まる（Root Path が "." なら
+    /// 名前を付けて保存した先のフォルダーが Root になる）ので、いまの場所ではなくこちらで決める。
+    /// </param>
+    private MindMapDocument BuildDocument(string path) => BuildDocument(SettingsFor(path));
+
+    private MindMapDocument BuildDocument(AppSettings settings) => new()
     {
         Version = MindMapDocument.CurrentVersion,
-        Nodes = Nodes.Select(n => ToDto(n, n.Parent?.Id)).ToList(),
+        Nodes = Nodes.Select(n => ToDto(n, n.Parent?.Id, settings)).ToList(),
         Extra = _documentExtra,
     };
 
-    private static MindMapNodeDto ToDto(NodeViewModel node, Guid? parentId) => new()
+    private static MindMapNodeDto ToDto(NodeViewModel node, Guid? parentId, AppSettings settings) => new()
     {
         Id = node.Id,
         ParentId = parentId,
@@ -1991,7 +2040,7 @@ public sealed class DocumentViewModel : ReactiveObject
         // リンクは、書くときだけ Root からの相対に直す（設定と Root の下にあることが条件）。
         // 画面の側は絶対パスのまま持っておく。ここで node.Link を書き換えてしまうと、
         // 保存しただけで未保存の印が立ち、Undo の記録にも残ってしまう。
-        Link = LinkPathResolver.ToStoredLink(node.Link),
+        Link = LinkPathResolver.ToStoredLink(node.Link, settings),
         Collapsed = node.IsCollapsed,
         ChildrenCollapsed = node.AreChildrenHidden,
         CreatedAt = node.CreatedAt,

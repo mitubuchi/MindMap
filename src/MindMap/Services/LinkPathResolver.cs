@@ -7,6 +7,8 @@ namespace MindMap.Services;
 /// ノードのリンクを、実際のファイルの場所に直す。
 ///
 /// 相対パスの基準は 2 つある。設定の Root Path と、リンク元のタブが置かれた場所。
+/// 設定はタブごとに違いうる（ルートノードの本文で上書きできる。<see cref="MapSettings"/>）ので、
+/// 呼ぶ側がそのタブの設定を渡す。
 /// 保存時は Root からの相対で書く（<see cref="ToStoredLink"/>）が、それより前に作った
 /// ファイルにはタブ基準の相対パスが入っているので、読むときは両方を試して
 /// 実在する方を採る。ビューアとノードのサムネイルが別々の解き方をすると、
@@ -19,7 +21,8 @@ public static class LinkPathResolver
     /// 相対パスの基準にするマップのファイル。まだ保存していないタブでは null で、
     /// その場合は Root Path だけが基準になる（Root も未設定なら相対パスを解けない）。
     /// </param>
-    public static string? Resolve(string? link, string? baseFilePath)
+    /// <param name="settings">リンク元のタブで効いている設定（<see cref="MapSettings.Effective"/>）。</param>
+    public static string? Resolve(string? link, string? baseFilePath, AppSettings settings)
     {
         if (string.IsNullOrWhiteSpace(link))
         {
@@ -44,7 +47,6 @@ public static class LinkPathResolver
                 return Path.GetFullPath(trimmed);
             }
 
-            var settings = SettingsService.Current;
             var fromRoot = Combine(settings.RootPath, trimmed);
             var fromBase = baseFilePath is { Length: > 0 } baseFile
                 ? Combine(Path.GetDirectoryName(baseFile), trimmed)
@@ -84,14 +86,13 @@ public static class LinkPathResolver
     /// 「子ノードを別のファイルに保存」が張る相互リンクのように、タブ基準で
     /// 書かれたものの意味が変わってしまう。
     /// </summary>
-    public static string ToStoredLink(string? link)
+    public static string ToStoredLink(string? link, AppSettings settings)
     {
         if (string.IsNullOrWhiteSpace(link))
         {
             return link ?? string.Empty;
         }
 
-        var settings = SettingsService.Current;
         var trimmed = link.Trim();
 
         if (!settings.UseRootRelativeLinks ||
