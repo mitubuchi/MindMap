@@ -61,6 +61,10 @@
     <PathGeometry x:Key="Icon.ArrangeHorizontal"
                   Figures="M10,3 H14 V7 H10 Z M5,11 V21 M12,11 V21 M19,11 V21" />
 
+    <!-- 格子状：親の右に、子が 2 列 × 3 行 -->
+    <PathGeometry x:Key="Icon.ArrangeGrid"
+                  Figures="M2,10 H6 V14 H2 Z M10,4 H14 V7 H10 Z M17,4 H21 V7 H17 Z M10,10.5 H14 V13.5 H10 Z M17,10.5 H21 V13.5 H17 Z M10,17 H14 V20 H10 Z M17,17 H21 V20 H17 Z" />
+
     <PathGeometry x:Key="Icon.Edit" Figures="M4,20 V16 L16,4 L20,8 L8,20 Z M14,6 L18,10" />
 
     <PathGeometry x:Key="Icon.Delete"
@@ -74,6 +78,10 @@
 
     <!-- 等倍に戻す：枠の中に枠 -->
     <PathGeometry x:Key="Icon.ZoomReset" Figures="M4,5 H20 V19 H4 Z M9,9 H15 V15 H9 Z" />
+
+    <!-- 全体表示：四隅のかぎで、全体を枠に収める形 -->
+    <PathGeometry x:Key="Icon.ZoomFit"
+                  Figures="M3,8 V3 H8 M16,3 H21 V8 M21,16 V21 H16 M8,21 H3 V16 M8,9 H16 V15 H8 Z" />
 
     <!-- ビューア：画面を分けて、右側に中身を出す形 -->
     <PathGeometry x:Key="Icon.Viewer"

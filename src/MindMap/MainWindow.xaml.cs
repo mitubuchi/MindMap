@@ -249,6 +249,69 @@ public partial class MainWindow : Window, IViewFor<MainWindowViewModel>
             UpdateLayout();
             context.SetOutput(Unit.Default);
         });
+
+        // このダイアログは自前のコマンドを持たない（ボタンは Click で閉じるだけ）ので、
+        // 設定ウィンドウと違ってこの場で待っても止まらない。
+        ViewModel.AskGridArrangement.RegisterHandler(context =>
+        {
+            var dialog = new GridArrangeWindow(context.Input) { Owner = this };
+            context.SetOutput(dialog.ShowDialog() == true ? dialog.Result : null);
+        });
+
+        ViewModel.FitToWindow.RegisterHandler(context =>
+        {
+            FitToWindow(context.Input);
+            context.SetOutput(Unit.Default);
+        });
+    }
+
+    /// <summary>
+    /// 全体表示。拡大率とスクロール位置の計算は <see cref="DocumentViewModel.ComputeFit"/> にあり、
+    /// ここでは窓の大きさを渡して、返ってきた値を当てるだけ。
+    /// </summary>
+    private void FitToWindow(DocumentViewModel document)
+    {
+        if (FindDescendant<ScrollViewer>(this, s => ReferenceEquals(s.DataContext, document) && s.Content is FrameworkElement { Name: "CanvasRoot" }) is not { } scroller)
+        {
+            return;
+        }
+
+        // 拡大率を変えるとスクロールバーが出たり消えたりして、見えている広さがその幅だけ変わる。
+        // 変わった広さでもう一度測り直す（2 回目で落ち着く）。
+        for (var pass = 0; pass < 2; pass++)
+        {
+            if (document.ComputeFit(scroller.ViewportWidth, scroller.ViewportHeight) is not { } fit)
+            {
+                return;
+            }
+
+            document.Zoom = fit.Zoom;
+
+            // 新しい拡大率でのレイアウトが確定してからでないと、そこまでスクロールできない。
+            scroller.UpdateLayout();
+            scroller.ScrollToHorizontalOffset(fit.OffsetX);
+            scroller.ScrollToVerticalOffset(fit.OffsetY);
+            scroller.UpdateLayout();
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject parent, Func<T, bool> match) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found && match(found))
+            {
+                return found;
+            }
+
+            if (FindDescendant(child, match) is { } deeper)
+            {
+                return deeper;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

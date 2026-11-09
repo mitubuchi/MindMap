@@ -4,6 +4,7 @@ using System.IO;
 using System.Reactive;
 using System.Reactive.Linq;
 using MindMap.Services;
+using MindMap.Services.Layout;
 using MindMap.Services.Settings;
 using MindMap.Services.Thumbnails;
 using MindMap.Services.Tools;
@@ -168,6 +169,12 @@ public sealed class MainWindowViewModel : ReactiveObject
     /// </summary>
     public Interaction<Unit, Unit> MeasureNodes { get; } = new();
 
+    /// <summary>格子状に並べる数を尋ねる。入力は子の数、取り消したら null。</summary>
+    public Interaction<int, GridArrangement?> AskGridArrangement { get; } = new();
+
+    /// <summary>全体表示。窓の大きさとスクロールは View しか知らないので、View に頼む。</summary>
+    public Interaction<DocumentViewModel, Unit> FitToWindow { get; } = new();
+
     /// <summary>ウィンドウを閉じてよいか。未保存のタブがあれば 1 つずつ確認する。</summary>
     public async Task<bool> CanCloseAsync()
     {
@@ -209,6 +216,8 @@ public sealed class MainWindowViewModel : ReactiveObject
             ConfirmSaveChanges,
             ShowError,
             MeasureNodes,
+            AskGridArrangement,
+            FitToWindow,
             _thumbnails);
 
     private void AddDocument(DocumentViewModel document)

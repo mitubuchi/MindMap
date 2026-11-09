@@ -1,0 +1,52 @@
+<Window x:Class="MindMap.GridArrangeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="子ノードを格子状に整列"
+        Width="360"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        FontSize="13">
+    <StackPanel Margin="20,16,20,16">
+        <TextBlock x:Name="CountText" Margin="0,0,0,12" />
+
+        <RadioButton x:Name="ByColumnsOption"
+                     GroupName="Direction"
+                     Content="横に並べる数（列の数）を指定"
+                     IsChecked="True"
+                     Margin="0,0,0,6"
+                     Checked="Input_Changed" />
+        <RadioButton x:Name="ByRowsOption"
+                     GroupName="Direction"
+                     Content="縦に並べる数（行の数）を指定"
+                     Margin="0,0,0,12"
+                     Checked="Input_Changed" />
+
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <TextBox x:Name="CountBox"
+                     Width="80"
+                     Padding="6,4"
+                     VerticalContentAlignment="Center"
+                     TextChanged="Input_Changed" />
+            <TextBlock Text="個ずつ" Margin="8,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- 指定した数で何列 × 何行になるかを、押す前に見せる。 -->
+        <TextBlock x:Name="PreviewText" Foreground="#5B6673" Margin="0,0,0,16" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="OkButton"
+                    Content="整列"
+                    IsDefault="True"
+                    Width="88"
+                    Padding="0,4"
+                    Click="Ok_Click" />
+            <Button Content="キャンセル"
+                    IsCancel="True"
+                    Width="88"
+                    Padding="0,4"
+                    Margin="8,0,0,0" />
+        </StackPanel>
+    </StackPanel>
+</Window>

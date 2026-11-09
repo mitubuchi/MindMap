@@ -54,6 +54,7 @@
         <KeyBinding Key="OemPlus" Modifiers="Ctrl" Command="{Binding ActiveDocument.ZoomInCommand}" />
         <KeyBinding Key="OemMinus" Modifiers="Ctrl" Command="{Binding ActiveDocument.ZoomOutCommand}" />
         <KeyBinding Key="D0" Modifiers="Ctrl" Command="{Binding ActiveDocument.ResetZoomCommand}" />
+        <KeyBinding Key="D9" Modifiers="Ctrl" Command="{Binding ActiveDocument.FitToWindowCommand}" />
         <KeyBinding Key="F7" Command="{Binding Viewer.ToggleCommand}" />
         <KeyBinding Key="P" Modifiers="Ctrl" Command="{Binding Viewer.PrintCommand}" />
     </Window.InputBindings>
@@ -126,6 +127,10 @@
                         Tag="{StaticResource Icon.ArrangeHorizontal}"
                         Content="子ノードを横に整列（本文と孫は隠す）" />
                 <Button Style="{StaticResource ToolBarButton}"
+                        Command="{Binding ActiveDocument.ArrangeChildrenGridCommand}"
+                        Tag="{StaticResource Icon.ArrangeGrid}"
+                        Content="子ノードを格子状に整列（並べる数を指定。本文と孫は隠す）" />
+                <Button Style="{StaticResource ToolBarButton}"
                         Command="{Binding ActiveDocument.BeginEditCommand}"
                         Tag="{StaticResource Icon.Edit}"
                         Content="編集 (F2)" />
@@ -146,6 +151,10 @@
                         Command="{Binding ActiveDocument.ZoomInCommand}"
                         Tag="{StaticResource Icon.ZoomIn}"
                         Content="拡大 (Ctrl++)" />
+                <Button Style="{StaticResource ToolBarButton}"
+                        Command="{Binding ActiveDocument.FitToWindowCommand}"
+                        Tag="{StaticResource Icon.ZoomFit}"
+                        Content="全体表示 (Ctrl+9)" />
                 <Separator />
                 <!--
                     パッケージが足したツール。1 つも入っていなければ、ここには何も出ない

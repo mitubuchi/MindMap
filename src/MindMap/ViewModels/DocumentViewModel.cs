@@ -36,7 +36,8 @@ public sealed class DocumentViewModel : ReactiveObject
     /// </summary>
     private const double PositionTolerance = 0.001;
 
-    public const double MinZoom = 0.3;
+    // 全体表示（FitToWindow）で、フォルダーの中身を並べた縦に長いマップも収まるよう小さめに取る。
+    public const double MinZoom = 0.05;
     public const double MaxZoom = 3.0;
     private const double ZoomStep = 1.2;
 
@@ -52,6 +53,12 @@ public sealed class DocumentViewModel : ReactiveObject
 
     /// <summary>並べる前に、ノードの大きさを測り直してもらう相手。</summary>
     private readonly Interaction<Unit, Unit> _measureNodes;
+
+    /// <summary>格子状に並べるとき、子の数を見せて、横か縦に並べる数を尋ねる相手。取り消しは null。</summary>
+    private readonly Interaction<int, GridArrangement?> _askGridArrangement;
+
+    /// <summary>全体表示。窓の大きさとスクロールは View しか知らないので、View に頼む。</summary>
+    private readonly Interaction<DocumentViewModel, Unit> _fitToWindow;
 
     /// <summary>リンク先から小さな絵を作る係。ウィンドウで 1 つを共有する。</summary>
     private readonly NodeThumbnailService _thumbnails;
@@ -89,6 +96,8 @@ public sealed class DocumentViewModel : ReactiveObject
         Interaction<string, SaveChangesResult> confirmSaveChanges,
         Interaction<string, Unit> showError,
         Interaction<Unit, Unit> measureNodes,
+        Interaction<int, GridArrangement?> askGridArrangement,
+        Interaction<DocumentViewModel, Unit> fitToWindow,
         NodeThumbnailService thumbnails)
     {
         _untitledName = untitledName;
@@ -97,6 +106,8 @@ public sealed class DocumentViewModel : ReactiveObject
         _confirmSaveChanges = confirmSaveChanges;
         _showError = showError;
         _measureNodes = measureNodes;
+        _askGridArrangement = askGridArrangement;
+        _fitToWindow = fitToWindow;
         _thumbnails = thumbnails;
 
         var hasSelection = this.WhenAnyValue(x => x.SelectedNode).Select(node => node is not null);
@@ -156,11 +167,13 @@ public sealed class DocumentViewModel : ReactiveObject
             () => ArrangeChildrenAsync(LayoutOrientation.Vertical), canArrange);
         ArrangeChildrenHorizontalCommand = ReactiveCommand.CreateFromTask(
             () => ArrangeChildrenAsync(LayoutOrientation.Horizontal), canArrange);
+        ArrangeChildrenGridCommand = ReactiveCommand.CreateFromTask(ArrangeChildrenGridAsync, canArrange);
         UndoCommand = ReactiveCommand.Create(_history.Undo, this.WhenAnyValue(x => x.CanUndo));
         RedoCommand = ReactiveCommand.Create(_history.Redo, this.WhenAnyValue(x => x.CanRedo));
         ZoomInCommand = ReactiveCommand.Create(() => Zoom *= ZoomStep);
         ZoomOutCommand = ReactiveCommand.Create(() => Zoom /= ZoomStep);
         ResetZoomCommand = ReactiveCommand.Create(() => Zoom = 1.0);
+        FitToWindowCommand = ReactiveCommand.CreateFromTask(async () => { await _fitToWindow.Handle(this); });
 
         // コマンド内で投げられた例外はダイアログで見せる（未処理のままだとアプリが落ちる）。
         Observable
@@ -179,6 +192,8 @@ public sealed class DocumentViewModel : ReactiveObject
                 ToggleChildrenCommand.ThrownExceptions,
                 ArrangeChildrenVerticalCommand.ThrownExceptions,
                 ArrangeChildrenHorizontalCommand.ThrownExceptions,
+                ArrangeChildrenGridCommand.ThrownExceptions,
+                FitToWindowCommand.ThrownExceptions,
                 UndoCommand.ThrownExceptions,
                 RedoCommand.ThrownExceptions)
             .SelectMany(ex => _showError.Handle(ex.Message))
@@ -316,6 +331,39 @@ public sealed class DocumentViewModel : ReactiveObject
         set => this.RaiseAndSetIfChanged(ref _zoom, Math.Clamp(value, MinZoom, MaxZoom));
     }
 
+    /// <summary>
+    /// 全体表示の拡大率とスクロール位置。見えているノードを囲む枠が窓に収まる拡大率にし、
+    /// 枠の中心が窓の中心に来るスクロール位置を返す。等倍より大きくはしない
+    /// （ノードが少ないときに、全体表示で文字だけが大きくなっても見通しは良くならないため）。
+    /// </summary>
+    /// <param name="viewportWidth">スクロール領域の、見えている幅（画面の大きさ）。</param>
+    /// <param name="viewportHeight">スクロール領域の、見えている高さ。</param>
+    public (double Zoom, double OffsetX, double OffsetY)? ComputeFit(double viewportWidth, double viewportHeight)
+    {
+        var visible = Nodes.Where(n => n.IsVisible).ToList();
+        if (visible.Count == 0 || viewportWidth <= 0 || viewportHeight <= 0)
+        {
+            return null;
+        }
+
+        var left = visible.Min(n => n.X) - FitMargin;
+        var top = visible.Min(n => n.Y) - FitMargin;
+        var right = visible.Max(n => n.X + n.WorldWidth) + FitMargin;
+        var bottom = visible.Max(n => n.Y + n.WorldHeight) + FitMargin;
+
+        var zoom = Math.Clamp(
+            Math.Min(viewportWidth / (right - left), viewportHeight / (bottom - top)),
+            MinZoom,
+            1.0);
+
+        var offsetX = (((left + right) / 2) * zoom) - (viewportWidth / 2);
+        var offsetY = (((top + bottom) / 2) * zoom) - (viewportHeight / 2);
+        return (zoom, Math.Max(0, offsetX), Math.Max(0, offsetY));
+    }
+
+    /// <summary>全体表示のとき、ノードを囲む枠の外に空ける余白（キャンバス上の長さ）。</summary>
+    private const double FitMargin = 40;
+
     /// <summary>キャンバスの最小の大きさ。ノードが少ないうちは、この広さの中で置ける。</summary>
     public const double MinCanvasWidth = 3000;
 
@@ -406,6 +454,12 @@ public sealed class DocumentViewModel : ReactiveObject
 
     /// <summary>選んだノードの直接の子を、横一列に並べる。</summary>
     public ReactiveCommand<Unit, Unit> ArrangeChildrenHorizontalCommand { get; }
+
+    /// <summary>選んだノードの直接の子を、格子状に並べる（横か縦に並べる数を尋ねる）。</summary>
+    public ReactiveCommand<Unit, Unit> ArrangeChildrenGridCommand { get; }
+
+    /// <summary>見えているノードがすべて窓に収まる拡大率にして、真ん中に寄せる。</summary>
+    public ReactiveCommand<Unit, Unit> FitToWindowCommand { get; }
 
     public ReactiveCommand<Unit, Unit> UndoCommand { get; }
 
@@ -1071,19 +1125,71 @@ public sealed class DocumentViewModel : ReactiveObject
     ///
     /// 位置・本文の畳み方・孫の畳み方・選択を、まとめて 1 回の Undo で戻せる。
     /// </summary>
-    private async Task ArrangeChildrenAsync(LayoutOrientation orientation)
+    private Task ArrangeChildrenAsync(LayoutOrientation orientation) => ArrangeChildrenAsync(
+        (a, b) => orientation == LayoutOrientation.Vertical
+            ? a.Y.CompareTo(b.Y)
+            : a.X.CompareTo(b.X),
+        (parent, sizes) => ChildLayout.Arrange(
+            orientation,
+            parent.X,
+            parent.Y,
+            parent.WorldWidth,
+            parent.WorldHeight,
+            sizes,
+            HorizontalGap,
+            VerticalGap));
+
+    /// <summary>
+    /// 選んだノードの直接の子を格子状に並べる。横に並べる数か縦に並べる数を尋ねてから並べる。
+    /// 本文と孫を隠すこと・子をすべて選ぶこと・1 回の Undo で戻ることは、1 列に並べるときと同じ。
+    ///
+    /// 並べる順は、横に埋めるなら上から（同じ高さなら左から）、縦に埋めるなら左から
+    /// （同じ列なら上から）。1 列に並べたあとの子を格子に組み直しても、並びが崩れない。
+    /// </summary>
+    private async Task ArrangeChildrenGridAsync()
     {
         if (SelectedNode is not { } parent)
         {
             return;
         }
 
-        // 画面に見えている並び順を崩さない。今の位置で並べ替えてから 1 列にする
+        var count = ChildrenOf(parent).Count;
+        if (count == 0 || await _askGridArrangement.Handle(count) is not { } grid)
+        {
+            return;
+        }
+
+        await ArrangeChildrenAsync(
+            (a, b) => grid.ByRows
+                ? (a.X, a.Y).CompareTo((b.X, b.Y))
+                : (a.Y, a.X).CompareTo((b.Y, b.X)),
+            (target, sizes) => ChildLayout.ArrangeGrid(
+                target.X,
+                target.Y,
+                target.WorldWidth,
+                target.WorldHeight,
+                sizes,
+                grid.Count,
+                grid.ByRows,
+                HorizontalGap,
+                VerticalGap));
+    }
+
+    /// <param name="order">並べる順。画面に見えている並びから決める。</param>
+    /// <param name="layout">親と、並べる順に並べた子の大きさから、子の位置を決める。</param>
+    private async Task ArrangeChildrenAsync(
+        Comparison<NodeViewModel> order,
+        Func<NodeViewModel, IReadOnlyList<(double Width, double Height)>, List<(double X, double Y)>> layout)
+    {
+        if (SelectedNode is not { } parent)
+        {
+            return;
+        }
+
+        // 画面に見えている並び順を崩さない。今の位置で並べ替えてから並べる
         // （一覧の順で並べると、手で入れ替えた上下関係が実行のたびに元へ戻ってしまう）。
         var children = ChildrenOf(parent);
-        children.Sort((a, b) => orientation == LayoutOrientation.Vertical
-            ? a.Y.CompareTo(b.Y)
-            : a.X.CompareTo(b.X));
+        children.Sort(order);
 
         if (children.Count == 0)
         {
@@ -1104,15 +1210,7 @@ public sealed class DocumentViewModel : ReactiveObject
         // 位置を決める前に View に一度だけ測り直してもらう。
         await _measureNodes.Handle(Unit.Default);
 
-        var placed = ChildLayout.Arrange(
-            orientation,
-            parent.X,
-            parent.Y,
-            parent.WorldWidth,
-            parent.WorldHeight,
-            children.Select(c => (c.WorldWidth, c.WorldHeight)).ToList(),
-            HorizontalGap,
-            VerticalGap);
+        var placed = layout(parent, children.Select(c => (c.WorldWidth, c.WorldHeight)).ToList());
 
         var after = children
             .Select((child, i) => (Node: child, placed[i].X, placed[i].Y, IsCollapsed: true, Hidden: true))
