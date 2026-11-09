@@ -336,8 +336,10 @@
                                              開いたときに位置も親子関係も元どおりに戻るようにしてある。 -->
                                         <Setter Property="Visibility"
                                                 Value="{Binding IsVisible, Converter={StaticResource BoolToVis}}" />
-                                        <!-- 選択中のノードは重なり順を上げ、他のノードに隠れないようにする。
-                                             選択は常に 1 つだけなので、最前面に来るのはそのノードだけ。 -->
+                                        <!-- 選択中のノードの子孫は手前に出す。選んだノードに近い世代ほど手前
+                                             （子は孫より手前。値は DocumentViewModel.UpdateRaised が決める）。 -->
+                                        <Setter Property="Panel.ZIndex" Value="{Binding ZIndex}" />
+                                        <!-- 選択中のノードはさらに手前の最前面に上げ、他のノードに隠れないようにする。 -->
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                 <Setter Property="Panel.ZIndex" Value="1000" />

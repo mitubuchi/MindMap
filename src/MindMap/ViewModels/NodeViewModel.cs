@@ -37,6 +37,7 @@ public sealed class NodeViewModel : ReactiveObject
     private double _width = DefaultWidth;
     private double _height = DefaultHeight;
     private bool _isSelected;
+    private int _zIndex;
     private bool _isEditing;
     // 新しいノードは本文を畳んだ状態で始める（既定値の意味は IsCollapsed を参照）。
     private bool _isCollapsed = true;
@@ -420,6 +421,30 @@ public sealed class NodeViewModel : ReactiveObject
         get => _isSelected;
         set => this.RaiseAndSetIfChanged(ref _isSelected, value);
     }
+
+    /// <summary>
+    /// 重なり順。0 がふつうで、大きいほど手前に描く。選択中のノードの子孫だけが 0 より大きくなり、
+    /// 選んだノードに<b>近い世代ほど手前</b>に来る（子は孫より手前）。選んだ親の子が、別の部分木や
+    /// 自分の孫の下に隠れないようにするため。選択だけで決まる見た目なので保存しない。
+    /// 選んだノード自身は、これとは別に最前面へ上げている（MainWindow.xaml）。
+    /// </summary>
+    public int ZIndex
+    {
+        get => _zIndex;
+        set
+        {
+            if (_zIndex == value)
+            {
+                return;
+            }
+
+            this.RaiseAndSetIfChanged(ref _zIndex, value);
+            this.RaisePropertyChanged(nameof(IsRaised));
+        }
+    }
+
+    /// <summary>選択中のノードの子孫として、手前に出ているかどうか。</summary>
+    public bool IsRaised => _zIndex > 0;
 
     /// <summary>
     /// 読み込んだファイルにあった、このアプリが知らない欄。中身は解釈せず、

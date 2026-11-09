@@ -138,6 +138,10 @@ public sealed class DocumentViewModel : ReactiveObject
         var canCopy = selectionChanged
             .CombineLatest(notEditing, (_, ready) => ready && SelectedNodes.Count > 0);
 
+        // 選んだノードの子孫を手前に出す。選び直すと 1 つずつ外して足すので、
+        // 変化のたびではなく、落ち着いてから 1 回だけ付け直す。
+        selectionChanged.Subscribe(_ => RequestRaised());
+
         // ルートを消すとマップが空になってしまうので、そもそも実行できないようにする
         // （押せるボタンを押させてからエラーで断るより、無効にして見せた方が分かりやすい）。
         // 複数選択のときは、ルート以外が 1 つでも入っていれば実行できる。
@@ -1950,6 +1954,52 @@ public sealed class DocumentViewModel : ReactiveObject
             }
         }
     }
+
+    private bool _raisedPending;
+
+    /// <summary>手前に出すノードの付け直しを予約する（<see cref="UpdateRaised"/>）。</summary>
+    private void RequestRaised()
+    {
+        if (_raisedPending)
+        {
+            return;
+        }
+
+        _raisedPending = true;
+        RxSchedulers.MainThreadScheduler.Schedule(() =>
+        {
+            _raisedPending = false;
+            UpdateRaised();
+        });
+    }
+
+    /// <summary>
+    /// 選択中のノードの子孫の重なり順（<see cref="NodeViewModel.ZIndex"/>）を決め、それ以外は 0 に戻す。
+    /// いちばん近い選択中の祖先から何世代下かで決め、近いほど手前にする。同じ値のノード同士は
+    /// 一覧の後ろにあるほうが手前になるので、世代を値に入れないと、あとから足した孫が子の上に乗ってしまう。
+    /// 選んだノード自身はもっと手前（選択の印）に出るので、ここでは数えない。
+    /// </summary>
+    public void UpdateRaised()
+    {
+        foreach (var node in Nodes)
+        {
+            var generation = 0;
+            var depth = 1;
+            for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent, depth++)
+            {
+                if (ancestor.IsSelected)
+                {
+                    generation = depth;
+                    break;
+                }
+            }
+
+            node.ZIndex = generation == 0 ? 0 : Math.Max(1, RaisedZIndex - generation);
+        }
+    }
+
+    /// <summary>選択中のノードの子に付ける重なり順の上限。孫は 1 つ下、その先も 1 つずつ下がる。</summary>
+    private const int RaisedZIndex = 900;
 
     /// <summary>自分自身を含む部分木を親から順に返す。削除時に子孫を取り残さないため。</summary>
     private List<NodeViewModel> CollectSubtree(NodeViewModel root)
