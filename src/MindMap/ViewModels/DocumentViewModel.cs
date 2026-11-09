@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.IO;
 using System.Reactive;
+using System.Reactive.Concurrency;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Text.Json;
@@ -72,6 +73,9 @@ public sealed class DocumentViewModel : ReactiveObject
     private bool _canUndo;
     private bool _canRedo;
     private double _zoom = 1.0;
+    private double _canvasWidth = MinCanvasWidth;
+    private double _canvasHeight = MinCanvasHeight;
+    private bool _canvasSizePending;
     private bool _isToolRunning;
     private string _toolStatus = string.Empty;
 
@@ -310,6 +314,40 @@ public sealed class DocumentViewModel : ReactiveObject
     {
         get => _zoom;
         set => this.RaiseAndSetIfChanged(ref _zoom, Math.Clamp(value, MinZoom, MaxZoom));
+    }
+
+    /// <summary>キャンバスの最小の大きさ。ノードが少ないうちは、この広さの中で置ける。</summary>
+    public const double MinCanvasWidth = 3000;
+
+    public const double MinCanvasHeight = 2000;
+
+    /// <summary>
+    /// いちばん右・下のノードの先に空けておく余白。ドラッグでその先へ動かすと、
+    /// キャンバスもついてきて広がる（ドラッグはキャンバスの内側に留めるので、余白が無いと押し出せない）。
+    /// </summary>
+    public const double CanvasMargin = 800;
+
+    /// <summary>
+    /// 読み込んだマップがキャンバスの左や上（マイナスの座標）にはみ出していたとき、
+    /// 右下へずらしたあとに左上に空ける余白。
+    /// </summary>
+    public const double CanvasOriginMargin = 40;
+
+    /// <summary>
+    /// キャンバスの幅。ノードがはみ出さない大きさに追従する（最小は <see cref="MinCanvasWidth"/>）。
+    /// フォルダーの中身を並べたときのように、ノードが一度に多く増えて固定の広さの外へ出ると、
+    /// スクロールで届かず触れなくなっていたため。
+    /// </summary>
+    public double CanvasWidth
+    {
+        get => _canvasWidth;
+        private set => this.RaiseAndSetIfChanged(ref _canvasWidth, value);
+    }
+
+    public double CanvasHeight
+    {
+        get => _canvasHeight;
+        private set => this.RaiseAndSetIfChanged(ref _canvasHeight, value);
     }
 
     /// <summary>
@@ -1839,6 +1877,7 @@ public sealed class DocumentViewModel : ReactiveObject
     private void AddNode(NodeViewModel node)
     {
         Nodes.Add(node);
+        RequestCanvasSize();
 
         if (node.Parent is { } parent)
         {
@@ -1879,7 +1918,87 @@ public sealed class DocumentViewModel : ReactiveObject
                 }),
             node.WhenAnyValue(n => n.IsEditing)
                 .Skip(1)
-                .Subscribe(isEditing => OnEditingChanged(node, isEditing)));
+                .Subscribe(isEditing => OnEditingChanged(node, isEditing)),
+
+            // 位置と大きさが変わったら、キャンバスの広さを測り直す。大きさは本文を開く・
+            // 絵が入るなど、未保存にはならない変化でも変わるので、上の監視とは分けてある。
+            node.Changed
+                .Where(e => e.PropertyName is nameof(NodeViewModel.X)
+                    or nameof(NodeViewModel.Y)
+                    or nameof(NodeViewModel.WorldWidth)
+                    or nameof(NodeViewModel.WorldHeight))
+                .Subscribe(_ => RequestCanvasSize()));
+    }
+
+    /// <summary>
+    /// キャンバスの広さを測り直す予約。親を動かすと子孫の数だけ位置の変化が届くので、
+    /// その都度全ノードを見直さず、手が空いたときに 1 回だけ測る。
+    /// </summary>
+    private void RequestCanvasSize()
+    {
+        if (_canvasSizePending)
+        {
+            return;
+        }
+
+        _canvasSizePending = true;
+        RxSchedulers.MainThreadScheduler.Schedule(() =>
+        {
+            _canvasSizePending = false;
+            UpdateCanvasSize();
+        });
+    }
+
+    /// <summary>
+    /// いちばん右・下のノードの端に余白を足した広さにする。ノードを消したり寄せたりすれば縮むが、
+    /// <see cref="MinCanvasWidth"/> × <see cref="MinCanvasHeight"/> より小さくはしない。
+    /// </summary>
+    public void UpdateCanvasSize()
+    {
+        var right = 0.0;
+        var bottom = 0.0;
+
+        foreach (var node in Nodes)
+        {
+            right = Math.Max(right, node.X + Math.Max(node.WorldWidth, NodeViewModel.DefaultWidth));
+            bottom = Math.Max(bottom, node.Y + Math.Max(node.WorldHeight, NodeViewModel.DefaultHeight));
+        }
+
+        CanvasWidth = Math.Max(MinCanvasWidth, Math.Ceiling(right + CanvasMargin));
+        CanvasHeight = Math.Max(MinCanvasHeight, Math.Ceiling(bottom + CanvasMargin));
+    }
+
+    /// <summary>
+    /// キャンバスの左や上（マイナスの座標）にはみ出したノードがあれば、マップ全体を右下へずらす。
+    /// キャンバスは右下へしか広げられず、マイナスの側はスクロールで届かないため。
+    ///
+    /// 動かすのはルートだけで、子は相対位置のまま一緒に動く。読み込みのとき、監視を張る前に
+    /// 呼ぶ（開いただけで未保存扱いにしない。Undo の記録にも入れない）。この版の操作で
+    /// マイナスに置くことはない（ドラッグもドロップも配置もキャンバスの内側に留める）ので、
+    /// 起きるのは他のプログラムが書いたファイルを開いたときだけ。
+    /// </summary>
+    private static void ShiftIntoCanvas(IReadOnlyCollection<NodeViewModel> nodes)
+    {
+        if (nodes.Count == 0)
+        {
+            return;
+        }
+
+        var left = nodes.Min(n => n.X);
+        var top = nodes.Min(n => n.Y);
+        var dx = left < 0 ? CanvasOriginMargin - left : 0;
+        var dy = top < 0 ? CanvasOriginMargin - top : 0;
+
+        if (dx == 0 && dy == 0)
+        {
+            return;
+        }
+
+        foreach (var root in nodes.Where(n => n.Parent is null))
+        {
+            root.X += dx;
+            root.Y += dy;
+        }
     }
 
     /// <summary>
@@ -2115,6 +2234,7 @@ public sealed class DocumentViewModel : ReactiveObject
         // 置き方は親を繋いだあとに入れる（相対位置は親が決まらないと世界での位置にならない）。
         // AddNode より前に済ませるのは、監視を張る前に入れて未保存扱いにしないため。
         ApplyTransforms(OrderTopDown(pairs));
+        ShiftIntoCanvas(byId.Values);
 
         foreach (var node in byId.Values)
         {

@@ -276,11 +276,11 @@
                                   PreviewMouseDown="Scroller_PreviewMouseDown"
                                   PreviewMouseMove="Scroller_PreviewMouseMove"
                                   PreviewMouseUp="Scroller_PreviewMouseUp">
-                        <!-- キャンバスは固定サイズ。スクロールで広い領域を使う。
+                        <!-- キャンバスはノードがはみ出さない大きさに広がる（最小 3000×2000）。スクロールで広い領域を使う。
                              拡大縮小は LayoutTransform で行う（RenderTransform だとスクロール範囲が拡大率に追従しない）。 -->
                         <Grid x:Name="CanvasRoot"
-                              Width="3000"
-                              Height="2000"
+                              Width="{Binding CanvasWidth}"
+                              Height="{Binding CanvasHeight}"
                               Background="Transparent"
                               AllowDrop="True"
                               MouseLeftButtonDown="CanvasRoot_MouseLeftButtonDown"
