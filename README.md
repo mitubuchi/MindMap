@@ -99,6 +99,19 @@ MVVM フレームワークに [ReactiveUI](https://www.reactiveui.net/) を使�
 - Windows
 - [.NET 9 SDK](https://dotnet.microsoft.com/download)
 
+### Mac / Linux で使う
+
+このアプリは Windows 専用です。Mac と Linux では、マルチプラットフォーム版の
+[MindMapX](https://github.com/mitubuchi/MindMapX) を使ってください。
+
+| OS | 入手先 |
+|---|---|
+| macOS（Apple Silicon）・Linux | [MindMapX の Releases](https://github.com/mitubuchi/MindMapX/releases) |
+| macOS（Intel） | [AKANEkoyori/MindMapX の v1.7.0](https://github.com/AKANEkoyori/MindMapX/releases/tag/v1.7.0) の `MindMap-1.7.0-osx-x64.zip` |
+
+Intel Mac 版は、[AKANEkoyori](https://github.com/AKANEkoyori) さんが作って公開してくれたものです。
+起動のしかたは [MindMapX の README](https://github.com/mitubuchi/MindMapX#readme) にあります。
+
 ## ビルドと実行
 
 ```sh
